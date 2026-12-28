@@ -6,8 +6,7 @@
 Protocol: start states and goals from dataset episodes (goal 25 steps ahead), at most 50 environment actions,
 planning horizon 5 with replanning every 5 actions, solver batch size 1, FP32 model, PyTorch default numerics.
 INTACT checkpoints use --planner direct or guarded_a; LeWM checkpoints use --planner cem. INTACT models receive the
-causal history of the previous 5 primitive actions. Reported results use seeds 0, 1 and 42 with 100 episodes each on
-an NVIDIA RTX 4090.
+causal history of the previous 5 primitive actions.
 """
 import argparse
 import json
