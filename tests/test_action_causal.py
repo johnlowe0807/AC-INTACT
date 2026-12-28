@@ -119,6 +119,21 @@ class TrainingStep(unittest.TestCase):
         self.assertTrue(moved)
         self.assertFalse([k for k in moved if not k.startswith("encoder.")])
 
+    def test_planner_pairs_latents_with_actions_as_training_does(self):
+        """The Direct planner's rollout must give the training predictor's output for the same latents and actions."""
+        model = copy.deepcopy(self.run_.model).eval()
+        z, actions, before = torch.randn(2, 1, 192), torch.randn(2, 5, model.max_action_dim), \
+            torch.randn(2, 1, model.max_action_dim)
+        with torch.no_grad():
+            planned, history, expected = z, before, z
+            for i in range(5):
+                planned, history = model.rollout_one_step(planned, actions[:, i], history, 3)
+                window = slice(max(0, i - 2), i + 1)
+                step = model.predict(expected[:, window], model.action_encoder(actions[:, window]))[:, -1:]
+                expected = torch.cat([expected, step], 1)
+        self.assertTrue(torch.allclose(planned, expected, atol=1e-5))
+        self.assertTrue(torch.equal(history[:, -1], actions[:, 4]))   # the actor's previous action
+
     def test_warmup(self):
         for step, live in ((299, 0.0), (300, 1.0)):
             log, _ = self.run_.step(self.batch, step)
