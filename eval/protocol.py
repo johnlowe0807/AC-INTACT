@@ -28,6 +28,14 @@ from sklearn import preprocessing
 from torchvision.transforms import v2 as transforms
 import stable_worldmodel as swm
 
+
+def _eval_device() -> str:
+    """Evaluation device: $EVAL_DEVICE if set, else cuda, else cpu."""
+    requested = os.environ.get("EVAL_DEVICE")
+    if requested:
+        return requested
+    return "cuda" if torch.cuda.is_available() else "cpu"  # MPS lacks float64 used by the solver
+
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
@@ -108,7 +116,33 @@ def run(cfg: DictConfig):
         "Planning horizon must be smaller than or equal to eval_budget"
 
     cfg.world.max_episode_steps = 2 * cfg.eval.eval_budget
-    world = swm.World(**cfg.world, image_shape=(224, 224))
+    env_batch = int(SPEC.get("env_batch") or 0)
+    batched = 0 < env_batch < int(cfg.eval.num_eval)
+
+    def make_world(num_envs=None, offset=0):
+        """One environment per episode. Batched, env j of the batch starting at episode `offset` stands for episode
+        offset + j, so its seeded reset gets cfg.seed + offset + j: what env offset + j gets unbatched."""
+        world_cfg = dict(cfg.world) if num_envs is None else {**cfg.world, "num_envs": num_envs}
+        w = swm.World(**world_cfg, image_shape=(224, 224))
+        if SPEC.get("seed_resets"):
+            # Dataset evaluation resets to an unseeded random pose before setting the recorded state, and that pose
+            # leaks into the contact physics (up to ~1 px on PushT). Seeding it makes episodes repeat exactly.
+            unseeded_reset = w.reset
+            w.reset = lambda seed=None, options=None: unseeded_reset(
+                seed=cfg.seed + offset if seed is None else seed, options=options)
+        return w
+
+    if batched:
+        # env_batch (evaluate.py --env-batch): run the episodes env_batch at a time instead of all at once, so only
+        # env_batch simulators exist together (cube's MuJoCo scenes need ~0.25 GB each). Same episodes, starts and
+        # reset seeds; one policy and model serve every batch.
+        if _trace_module() is not None:
+            raise ValueError("env_batch does not support trace hooks")
+        if bool(OmegaConf.select(cfg, "eval.save_video", default=True)):
+            raise ValueError("env_batch does not support --save-video")
+        world = None
+    else:
+        world = make_world()
     transform = {"pixels": img_transform(cfg), "goal": img_transform(cfg)}
 
     dataset = get_dataset(cfg, cfg.eval.dataset_name)
@@ -147,7 +181,7 @@ def run(cfg: DictConfig):
     trace = _trace_module()
     if policy != "random":
         model = swm.wm.utils.load_pretrained(cfg.policy)
-        model = model.to("cuda")
+        model = model.to(_eval_device())
         model = model.eval()
         model.requires_grad_(False)
         model.interpolate_pos_encoding = True
@@ -217,31 +251,96 @@ def run(cfg: DictConfig):
         raise ValueError(f"history block_size {hist_spec.block_size} != plan action_block "
                          f"{cfg.plan_config.action_block} (exact block width required)")
     history_protocol = ch.protocol_record(hist_spec)
-    if cfg.policy != "random":
+    base_policy = policy
+    if cfg.policy != "random" and not batched:
         policy, history_protocol = ch.wrap_policy(
             policy, dataset, eval_episodes.tolist(), eval_start_idx.tolist(), hist_spec,
             placeholder=SPEC.get("no_history_placeholder", "nan"))
         if trace is not None and hist_spec.uses_history:
             trace.install_history(type(policy))
-    elif hist_spec.uses_history:
+    elif cfg.policy == "random" and hist_spec.uses_history:
         raise ValueError("a model history spec needs a model policy")
     print("EVAL_ACTION_HISTORY=" + json.dumps(history_protocol, sort_keys=True))
 
-    world.set_policy(policy)
+    if SPEC.get("record") and not SPEC.get("perturb"):
+        raise ValueError("demo recording (tools/sim2real_adapt.py collect) needs --perturb")
+    if SPEC.get("perturb") and not batched:
+        from perturb import PerturbedPolicy, RecordingPolicy
+        if SPEC.get("record"):   # the teleoperator sees the clean camera; the perturbed view is recorded
+            policy = RecordingPolicy(policy, world.envs.envs, SPEC["perturb"], cfg.seed, world)
+        else:
+            policy = PerturbedPolicy(policy, world.envs.envs, SPEC["perturb"], cfg.seed)
+    if not batched:
+        world.set_policy(policy)
     results_path.mkdir(parents=True, exist_ok=True)
 
     numerics_start = val.numerics_snapshot()
     start_time = time.time()
-    metrics = world.evaluate(
-        dataset=dataset,
-        start_steps=eval_start_idx.tolist(),
-        goal_offset=cfg.eval.goal_offset_steps,
-        eval_budget=cfg.eval.eval_budget,
-        episodes_idx=eval_episodes.tolist(),
-        callables=OmegaConf.to_container(cfg.eval.get("callables"), resolve=True),
-        video=(results_path if bool(OmegaConf.select(cfg, "eval.save_video", default=True)) else None),
-    )
+    batch_records = None
+    if batched:
+        successes, batch_records, seeds = [], [], []
+        record_policy, record_rec = None, []
+        for offset in range(0, len(eval_episodes), env_batch):
+            episodes = eval_episodes[offset:offset + env_batch].tolist()
+            starts = eval_start_idx[offset:offset + env_batch].tolist()
+            batch_world = make_world(len(episodes), offset)
+            batch_policy = base_policy
+            if cfg.policy != "random":
+                batch_policy, _ = ch.wrap_policy(base_policy, dataset, episodes, starts, hist_spec,
+                                                 placeholder=SPEC.get("no_history_placeholder", "nan"))
+            if SPEC.get("perturb") and SPEC.get("record"):
+                # batched demo recording (cube: 500 simulators at once don't fit in memory): each batch's recorder
+                # uses the batch's env_offset, so its camera and actuation streams are those of the unbatched run
+                from perturb import RecordingPolicy
+                batch_policy = RecordingPolicy(batch_policy, batch_world.envs.envs, SPEC["perturb"], cfg.seed,
+                                               batch_world, env_offset=offset)
+                record_policy = batch_policy
+            elif SPEC.get("perturb"):
+                from perturb import PerturbedPolicy
+                batch_policy = PerturbedPolicy(batch_policy, batch_world.envs.envs, SPEC["perturb"],
+                                               cfg.seed, env_offset=offset)
+            batch_world.set_policy(batch_policy)
+            part = batch_world.evaluate(
+                dataset=dataset, start_steps=starts, goal_offset=cfg.eval.goal_offset_steps,
+                eval_budget=cfg.eval.eval_budget, episodes_idx=episodes,
+                callables=OmegaConf.to_container(cfg.eval.get("callables"), resolve=True), video=None)
+            successes.append(np.asarray(part["episode_successes"], dtype=bool))
+            if SPEC.get("record"):   # keep the solved episodes' recordings (the only ones saved), in episode order
+                record_rec += [r if ok else dict(pixels=[], commanded=[], executed=[], state=[], proprio=[])
+                               for r, ok in zip(record_policy.rec, successes[-1])]
+            seeds.append(part.get("seeds"))
+            if hasattr(batch_policy, "episode_records"):
+                for r in batch_policy.episode_records():
+                    batch_records.append({**r, "env": r["env"] + offset})
+            print(f"env batch {offset // env_batch + 1}: episodes {offset}-{offset + len(episodes) - 1}, "
+                  f"{int(successes[-1].sum())}/{len(episodes)} solved", flush=True)
+            batch_world.close() if hasattr(batch_world, "close") else None
+            del batch_world
+        episode_successes = np.concatenate(successes)
+        metrics = {"success_rate": float(episode_successes.sum()) / len(episode_successes) * 100.0,
+                   "episode_successes": episode_successes,
+                   "seeds": None if all(x is None for x in seeds) else seeds,
+                   "env_batch": env_batch}
+    else:
+        metrics = world.evaluate(
+            dataset=dataset,
+            start_steps=eval_start_idx.tolist(),
+            goal_offset=cfg.eval.goal_offset_steps,
+            eval_budget=cfg.eval.eval_budget,
+            episodes_idx=eval_episodes.tolist(),
+            callables=OmegaConf.to_container(cfg.eval.get("callables"), resolve=True),
+            video=(results_path if bool(OmegaConf.select(cfg, "eval.save_video", default=True)) else None),
+        )
     eval_total_time = time.time() - start_time
+    if SPEC.get("record"):
+        rec = SPEC["record"]
+        if batched:
+            record_policy.rec = record_rec   # every batch's recordings, indexed by episode as unbatched
+            policy = record_policy
+        summary = policy.save(rec["path"], metrics["episode_successes"], eval_episodes, eval_start_idx,
+                              int(rec["keep"]), int(rec["min_len"]), rec.get("action", "commanded"))
+        Path(rec["path"] + ".json").write_text(json.dumps(summary, indent=1) + "\n")
+        print("RECORDED " + json.dumps({k: v for k, v in summary.items() if k != "lengths"}), flush=True)
     numerics_end = val.numerics_snapshot()
     timing = solver.timing_summary() if hasattr(solver, "timing_summary") else {}
     if isinstance(metrics, dict) and timing:
@@ -265,7 +364,10 @@ def run(cfg: DictConfig):
         f.write(f"evaluation_time: {eval_total_time} seconds\n")
 
     successes = [bool(x) for x in np.asarray(metrics.get("episode_successes", []), dtype=bool).tolist()]
-    records = policy.episode_records() if hasattr(policy, "episode_records") else []
+    if batch_records is not None:
+        records = batch_records
+    else:
+        records = policy.episode_records() if hasattr(policy, "episode_records") else []
     for r in records:
         r["success"] = successes[r["env"]] if r["env"] < len(successes) else None
     solver_cfg = OmegaConf.to_container(cfg.solver, resolve=True) if "solver" in cfg else {}

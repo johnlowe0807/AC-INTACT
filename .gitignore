@@ -1,1 +1,14 @@
-tools/
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Data, checkpoints and runs
+*.h5
+*.pt
+*.ckpt
+/runs/
+/hf/
+/datasets.json
+
+.DS_Store
