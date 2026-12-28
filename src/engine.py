@@ -68,6 +68,10 @@ class MixedModel(nn.Module):
             else:
                 self.execution_receipt = configure(models[0])
             configure_streaming_sigreg(self.regularizer.output_regularizer)
+        if contract.get('action_causal'):
+            # No SIGReg or SADL gradient; both statistics are still computed and logged. Set after construction
+            # because CanonicalCapacityMatching requires a positive output weight.
+            self.regularizer.output_weight = self.regularizer.bridge_weight = 0.0
 
     def logical_groups(self, positions):
         if positions is None:
@@ -150,7 +154,10 @@ class MixedModel(nn.Module):
         # Batch all sliding contexts. There is no task-local predictor or task-local BN.
         prefix = min(self.contract['history_size'], z.shape[1] - 1)
         starts = list(range(z.shape[1] - prefix))
-        contexts = torch.cat([z[:, i:i+prefix] for i in starts])
+        # Action-causal training: the forward loss trains the predictor only, so its inputs and targets are sg(z).
+        causal = self.contract.get('action_causal')
+        source = z.detach() if causal else z
+        contexts = torch.cat([source[:, i:i+prefix] for i in starts])
         actions = torch.cat([act[:, i:i+prefix] for i in starts])
         raw = model.predictor(contexts, actions)
         if self.contract['pred_proj_norm'] == 'batch' and self.training:
@@ -163,7 +170,7 @@ class MixedModel(nn.Module):
             projected = projected + contexts
         windows = projected.split(len(z), 0)
         prediction = torch.cat([windows[0]] + [p[:, -1:] for p in windows[1:]], 1)
-        pred = (prediction.float() - z[:, 1:].float()).square().mean((1, 2))
+        pred = (prediction.float() - source[:, 1:].float()).square().mean((1, 2))
         local, goal = construct_intents(z, model.intent_mode)
         current = torch.cat((z[:, :-1], z[:, :-1]), 0)
         mean, log_std = model.intent_actor(current, torch.cat((local, goal), 0),
@@ -178,6 +185,13 @@ class MixedModel(nn.Module):
         local_nll, goal_nll = nll.chunk(2)
         local_mae, goal_mae = mae.chunk(2)
         loss = pred + cfg.loss.intent.local_weight * local_nll + cfg.loss.intent.goal_weight * goal_nll
+        if causal:
+            from action_causal import inverse_loss
+            inverse, weights, features, log = inverse_loss(
+                model, z, action, prediction.detach(), mask[:len(z), None], dimensions[:len(z), None],
+                self.current_step, causal)
+            loss = loss + causal['inv_weight'] * inverse
+            self.causal_state = (weights, features, log)   # for the action bridge in backward_step
         values = torch.stack((pred, local_nll, goal_nll, local_mae, goal_mae), 1).detach()
         metrics = {i: values[batch['task_id'] == i].sum(0) for i in range(len(self.cfgs))}
         return loss.sum() / global_count, metrics
@@ -248,6 +262,10 @@ def autocast_for(model):
 def backward_step(model, batches, step):
     for normalizer in norms(model):
         normalizer.begin_step()
+    causal, causal_log = model.contract.get('action_causal'), {}
+    if causal and (len(batches) != 1 or world_size() != 1):
+        raise ValueError('Action-causal training uses one GPU and one micro-batch per step')
+    model.current_step = step
     device = next(model.parameters()).device
     count = sum(global_count(batch, device) for batch in batches)
     metrics = {i: torch.zeros(5, device=device) for i in range(len(model.cfgs))}
@@ -264,6 +282,12 @@ def backward_step(model, batches, step):
         # by world size and SUM-reducing parameter gradients gives the exact
         # global objective, including uneven/empty tail shards.
         loss = task_loss + result['loss'] / world_size()
+        if causal:
+            from action_causal import action_bridge
+            weights, features, causal_log = model.causal_state
+            bridge, bridge_log = action_bridge(model.regularizer, h, features, weights, causal['bridge_weight'])
+            loss = loss + bridge
+            causal_log = {**causal_log, **bridge_log}
         # Deferred check: raised at the next logging step without a per-step device sync.
         STEP_LAYOUT['nonfinite'] = STEP_LAYOUT['nonfinite'] | ~torch.isfinite(loss.detach()) \
             if 'nonfinite' in STEP_LAYOUT else ~torch.isfinite(loss.detach())
@@ -326,6 +350,7 @@ def backward_step(model, batches, step):
     diagnostics['global_count'] = count
     diagnostics['task_counts'] = task_counts
     diagnostics['task_metrics'] = metrics
+    diagnostics.update({'causal_' + k: v for k, v in causal_log.items()})
     if step % 500 == 0:
         with torch.no_grad():
             for name, value in [('h', all_h), ('z', all_z)]:

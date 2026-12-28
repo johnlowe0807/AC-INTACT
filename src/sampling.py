@@ -115,6 +115,19 @@ def collate_mixed(rows):
     return out
 
 
+def save_demo_split(directory, task, clip_indices, holdout, replays):
+    """Hold out whole demos with all their replays, instead of random windows. `replays` episodes in a row per demo."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    demo = np.array([episode for episode, _ in clip_indices]) // replays
+    missing = sorted(set(holdout) - set(demo.tolist()))
+    if missing:
+        raise ValueError(f'held-out demos {missing} have no windows')
+    held = np.isin(demo, holdout)
+    np.save(directory / f'{task}_train.npy', np.flatnonzero(~held))
+    np.save(directory / f'{task}_val.npy', np.flatnonzero(held))
+
+
 def save_split(directory, task, count, fraction, seed):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)

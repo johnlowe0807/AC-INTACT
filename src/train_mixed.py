@@ -15,7 +15,8 @@ import torch.distributed as dist
 from torch.utils.data import DataLoader
 
 from protocol import FOUR, learning_rate, read_cell
-from sampling import GlobalBatches, IndexedSubset, MixedDataset, collate_mixed, epoch_order, save_split
+from sampling import (GlobalBatches, IndexedSubset, MixedDataset, collate_mixed, epoch_order, save_demo_split,
+                      save_split)
 from engine import RUNTIME, MixedModel, OverlappedGradientSum, backward_step, sum_gradients
 from normalization import STEP_LAYOUT
 
@@ -65,6 +66,10 @@ def configure(c, paths, out, rank):
         from execution import INFRA
         from infra_pixels import KeepUint8
         train.get_img_preprocessor = KeepUint8
+    if c.get('action_stats'):
+        # Fixed action units instead of statistics refit on the training file.
+        fixed = tuple(torch.tensor([c['action_stats'][k]], dtype=torch.float32) for k in ('mean', 'std'))
+        train.get_column_stats = lambda dataset, source, episode_ids=None: fixed
     cfgs, datasets, identities = [], [], []
     for task in c['tasks']:
         path = Path(paths[task]['train']).resolve(strict=True)
@@ -93,7 +98,11 @@ def configure(c, paths, out, rank):
         dataset = build_dataset(cfg)
         split_seed = c['seed'] + 100 * FOUR.index(task)
         if rank == 0:
-            save_split(out / 'splits', task, len(dataset), c['train_fraction'], split_seed)
+            if c.get('holdout_demos'):
+                save_demo_split(out / 'splits', task, dataset.index_source.clip_indices, c['holdout_demos'],
+                                c['replays'])
+            else:
+                save_split(out / 'splits', task, len(dataset), c['train_fraction'], split_seed)
         barrier()
         train_file = out / 'splits' / f'{task}_train.npy'
         subset = IndexedSubset(dataset, train_file)
@@ -119,6 +128,9 @@ def configure(c, paths, out, rank):
             cfg.model.task_action_dim = task_dim
             for key in ('downstream', 'core_depth', 'core_heads', 'actor_hidden', 'actor_experts'):
                 cfg.model[key] = c[key]
+            if c.get('action_causal'):
+                cfg.model._target_ = 'action_causal.ActionCausalJEPA'
+                cfg.model.inv_hidden = c['action_causal']['inv_hidden']
     import copy
     shared_cfg = copy.deepcopy(cfgs[0].model)
     shared_cfg.task_action_dim = 0
@@ -252,7 +264,11 @@ def run(args):
     counts = torch.zeros(len(datasets), device=device, dtype=torch.long)
     if args.resume:
         state = torch.load(out / 'last.ckpt', map_location='cpu', weights_only=False)
-        if state['contract'] != c or state['datasets'] != identities:
+        saved = dict(state['contract'])
+        if c['epochs'] > saved['epochs']:
+            # A longer schedule resumes on its own cosine: the finished passes keep their order, new ones follow.
+            saved['epochs'] = c['epochs']
+        if saved != c or state['datasets'] != identities:
             raise ValueError('Resume contract/datasets differ from saved training state')
         model.load_state_dict(state['model'], strict=True)
         optimizer.load_state_dict(state['optimizer'])
@@ -346,6 +362,12 @@ def run(args):
                     stream.write(json.dumps(row) + '\n')
                 atomic_json(out / 'progress.json', row)
                 print(json.dumps(row), flush=True)
+        if args.stop_after and step + 1 >= args.stop_after:
+            save_state(out, model, optimizer, c, identities, step + 1,
+                       prior_elapsed + time.perf_counter() - started, rank, world, counts)
+            if rank == 0:
+                print(f'stopped after {step + 1} steps; checkpoint saved, nothing exported', flush=True)
+            return
         if (step + 1) % c['checkpoint_every'] == 0 or step + 1 == sampler.steps:
             save_state(out, model, optimizer, c, identities, step + 1,
                        prior_elapsed + time.perf_counter() - started, rank, world, counts)
@@ -370,4 +392,5 @@ if __name__ == '__main__':
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--resume', action='store_true')
     p.add_argument('--restart-unstarted', action='store_true')
+    p.add_argument('--stop-after', type=int, help='stop after this many steps: save a checkpoint, export nothing')
     run(p.parse_args())
