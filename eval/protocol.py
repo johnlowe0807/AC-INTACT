@@ -290,7 +290,7 @@ def run(cfg: DictConfig):
                                                  placeholder=SPEC.get("no_history_placeholder", "nan"))
             if SPEC.get("perturb") and SPEC.get("record"):
                 # batched demo recording (cube: 500 simulators at once don't fit in memory): each batch's recorder
-                # uses the batch's env_offset, so its camera and actuation streams are those of the unbatched run
+                # uses the batch's env_offset, so its random draws are those of an evaluation with this env_batch
                 from perturb import RecordingPolicy
                 batch_policy = RecordingPolicy(batch_policy, batch_world.envs.envs, SPEC["perturb"], cfg.seed,
                                                batch_world, env_offset=offset)

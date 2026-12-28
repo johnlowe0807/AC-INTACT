@@ -2,7 +2,8 @@
 
     python tools/compare.py <baseline.json> <run.json> [<run.json> ...]
 
-Episodes are paired by (seed, episode, start step) and must match exactly. p is the exact two-sided McNemar test.
+Episodes are paired by (seed, episode, start step) and must match exactly, and so must
+the perturbation and --env-batch, which set the random draws. p is the exact two-sided McNemar test.
 """
 from __future__ import annotations
 
@@ -45,7 +46,7 @@ def main():
         result, run = load(path)
         if set(run) != set(base):
             raise SystemExit(f"{path} has different episodes from {a.baseline}")
-        for option in ("seed_resets", "perturb"):
+        for option in ("seed_resets", "perturb", "env_batch"):
             if result.get(option) != base_result.get(option):
                 raise SystemExit(f"{path} and {a.baseline} differ in {option}")
         fixed = [k for k in keys if run[k]["success"] and not base[k]["success"]]

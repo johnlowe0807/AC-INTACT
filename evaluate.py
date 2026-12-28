@@ -4,7 +4,8 @@
         --data-dir /path/to/datasets
 
 Protocol: start states and goals from dataset episodes (goal 25 steps ahead), at most 50 environment actions,
-planning horizon 5 with replanning every 5 actions, solver batch size 1, FP32 model, PyTorch default numerics.
+plans of 5 blocks of 5 actions, all 25 executed before the next look and replan, solver batch size 1, FP32 model,
+PyTorch default numerics.
 The Direct planner takes the actor's plan with no candidate search. The model receives the causal history of the
 previous 5 primitive actions.
 """
@@ -36,7 +37,9 @@ def _default_device():
 
 def _link(link, source):
     """Symlink. Windows refuses symlinks without Developer Mode, so fall back to a hard link (same drive,
-    no copy), then a copy."""
+    no copy), then a copy. A link left by an earlier run of the same output folder is replaced."""
+    if link.is_symlink() or link.exists():
+        link.unlink()
     try:
         link.symlink_to(source)
     except OSError:
@@ -52,20 +55,19 @@ def run_seed(a, seed, work):
     policy = cache / 'checkpoints' / 'model'
     policy.mkdir(parents=True, exist_ok=True)
     for f in ckpt.iterdir():
-        target = policy / f.name
-        if not target.exists():
-            _link(target, f)
+        _link(policy / f.name, f)
     # Published Hugging Face checkpoints ship config.yaml only, but stable_worldmodel's
     # load_pretrained needs config.json. Derive it the way the exporter does (src/train_mixed.py).
-    if not (policy / 'config.json').exists() and (ckpt / 'config.yaml').exists():
+    if not (ckpt / 'config.json').exists() and (ckpt / 'config.yaml').exists():
         from omegaconf import OmegaConf
         config = OmegaConf.to_container(OmegaConf.load(ckpt / 'config.yaml'), resolve=True)
+        (policy / 'config.json').unlink(missing_ok=True)
         (policy / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
     data = cache / 'datasets'
     for task, (file, name) in DATASETS.items():
         link = data / name
         source = a.data_dir.resolve() / file
-        if source.exists() and not link.exists():
+        if source.exists():
             link.parent.mkdir(parents=True, exist_ok=True)
             _link(link, source)
     action_scaler = 'checkpoint_stats:scaler' if a.action_stats == 'checkpoint' else None
@@ -146,7 +148,8 @@ def main():
     p.add_argument('--perturb', help='Sim-to-real perturbation: single kind:val, +-composed specs, or named profile '
                    '(cam_mild, cam_hard, ctrl_real, sim2real_mild, sim2real_hard, lab_cam, lab_full); see eval/perturb.py')
     p.add_argument('--env-batch', type=int, default=0,
-                   help='run the episodes this many at a time (same episodes, starts and seeds) to bound memory; '
+                   help='run the episodes this many at a time (same episodes, starts and seeds) to bound memory; with '
+                        '--perturb the random draws depend on it, so compare only runs with the same value; '
                         'cube needs ~0.25 GB per simulator. 0: all at once')
     p.add_argument('--save-video', action='store_true',
                    help='write one mp4 per episode (agent | dataset | goal) to <output stem>_seed<seed>/videos')
@@ -177,7 +180,7 @@ def main():
     if a.seed_resets:
         result.update(seed_resets=True)
     if a.perturb:
-        result.update(perturb=a.perturb)
+        result.update(perturb=a.perturb, env_batch=a.env_batch)
     if a.episode_manifest:
         result.update(episode_manifest=str(a.episode_manifest.resolve()))
     out.write_text(json.dumps(result, indent=2) + '\n')

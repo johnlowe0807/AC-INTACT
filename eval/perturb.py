@@ -34,7 +34,13 @@ Physics / dynamics (task-specific):
     mass:<mult>        MuJoCo (cube, reacher): scale body_mass by mult > 0
 
 Random draws depend only on (seed, stream, env_offset, action), never on the controller, so every model meets the
-exact same noise on the same episode.
+exact same noise on the same episode. env_offset is the batch's first episode, so compare only runs with the same
+evaluate.py --env-batch.
+
+The Direct planner looks twice per episode, before actions 0 and 25, and executes 25 actions on each look. Camera
+perturbations therefore act on those two frames only: lag and freeze cannot change the first one, so they test one
+late frame, not continuous visual feedback. The previous-action input is the action that was executed, after gain,
+noise and delay.
 """
 from __future__ import annotations
 

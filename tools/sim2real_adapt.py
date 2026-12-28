@@ -367,7 +367,7 @@ def main():
     col.add_argument("--attempts", type=int, default=80)
     col.add_argument("--keep", type=int, default=25)
     col.add_argument("--env-batch", type=int, default=0, help="record this many episodes at a time to bound memory "
-                     "(cube ~0.25 GB per simulator); the same episodes, starts and demos as all at once")
+                     "(cube ~0.25 GB per simulator); the same episodes and starts, but other noise draws")
     col.add_argument("--min-len", type=int, default=40)
     col.add_argument("--goal-offset", type=int, default=50)
     col.add_argument("--budget", type=int, default=100)
