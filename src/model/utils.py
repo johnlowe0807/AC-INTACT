@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import torch
 from stable_pretraining import data as dt
-from lightning.pytorch.callbacks import Callback
 
 def get_img_preprocessor(source: str, target: str, img_size: int = 224):
     imagenet_stats = dt.dataset_stats.ImageNet
@@ -435,29 +434,3 @@ def get_column_normalizer(
         source=source,
         target=target,
     )
-
-class SaveCkptCallback(Callback):
-    """Callback to save model checkpoint after each epoch using save_pretrained."""
-
-    def __init__(self, run_name, cfg, epoch_interval: int = 1):
-        super().__init__()
-        self.run_name = run_name
-        self.cfg = cfg
-        self.epoch_interval = epoch_interval
-
-    def on_train_epoch_end(self, trainer, pl_module):
-        super().on_train_epoch_end(trainer, pl_module)
-
-        epoch = trainer.current_epoch + 1
-        should_save = epoch % self.epoch_interval == 0 or epoch == trainer.max_epochs
-        if trainer.is_global_zero and should_save:
-            self._save(pl_module.model, epoch)
-
-    def _save(self, model, epoch):
-        from stable_worldmodel.wm.utils import save_pretrained
-        save_pretrained(
-            model,
-            run_name=self.run_name,
-            config=self.cfg,
-            filename=f'weights_epoch_{epoch}.pt',
-        )

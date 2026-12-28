@@ -13,7 +13,7 @@ INTACT's deployed model and `direct` planner and changes the training losses; se
 python train_action_causal.py <data.h5> <run_dir> --task cube
 
 # Evaluate a checkpoint
-python evaluate.py --checkpoint <run_dir>/exports/cube --task cube --data-dir <dir> --planner direct --seed-resets
+python evaluate.py --checkpoint <run_dir>/exports/cube --task cube --data-dir <dir> --seed-resets
 
 # Compare two evaluations episode by episode
 python tools/compare.py <baseline.json> <run.json>

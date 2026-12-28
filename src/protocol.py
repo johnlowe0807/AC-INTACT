@@ -17,23 +17,14 @@ COMMON = dict(seed=3072, epochs=1, lr=5e-4, warmup_fraction=0.01,
 
 
 def cells(seeds=(3072, 3073, 3074)):
-    """Training cells: INTACT and LeWM objectives, four-task joint and single-task, one epoch each.
-
-    Every cell uses one global mixed-task SyncBN population (independent of GPU and task ID), SADL 0.01,
-    SIGReg 0.015, pred_proj BN, cosine LR 5e-4 with 1% warmup, BF16 + Flash attention."""
+    """INTACT's single-task training cells, one epoch each: SADL 0.01, SIGReg 0.015, pred_proj BN, cosine LR 5e-4 with
+    1% warmup, BF16 + Flash attention."""
     result = {}
-    for objective in ('intact', 'lewm'):
-        tag = objective.upper()
-        for seed in seeds:
-            name = f'{tag}_4T_S{seed}'
-            result[name] = dict(COMMON, id=name, seed=seed, objective=objective, sampling='balanced',
-                                downstream='transformer_mlp',
-                                epoch='largest_task_once_with_smaller_task_repeats')
-            for task in FOUR:
-                name = f'{tag}_{task.upper()}_S{seed}'
-                result[name] = dict(COMMON, id=name, seed=seed, objective=objective, tasks=[task],
-                                    sampling='balanced', downstream='transformer_mlp',
-                                    epoch='largest_task_once_with_smaller_task_repeats')
+    for seed in seeds:
+        for task in FOUR:
+            name = f'INTACT_{task.upper()}_S{seed}'
+            result[name] = dict(COMMON, id=name, seed=seed, objective='intact', tasks=[task], sampling='balanced',
+                                downstream='transformer_mlp', epoch='largest_task_once_with_smaller_task_repeats')
     return result
 
 
@@ -50,8 +41,8 @@ def validate(c):
         raise ValueError('All attention uses Flash; no MATH fallback')
     if c['pred_proj_norm'] not in ('batch', 'none'):
         raise ValueError('pred_proj_norm must be batch (release default) or none')
-    if c.get('objective', 'intact') not in ('intact', 'lewm'):
-        raise ValueError('objective must be intact or lewm')
+    if c.get('objective', 'intact') != 'intact':
+        raise ValueError('objective must be intact')
     if int(c.get('epochs', 1)) < 1:
         raise ValueError('epochs must be >= 1')
 
@@ -69,18 +60,3 @@ def read_cell(path, name):
     result = json.loads(Path(path).read_text())[name]
     validate(result)
     return result
-
-
-if __name__ == '__main__':
-    import argparse
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--write', type=Path)
-    args = parser.parse_args()
-    values = cells()
-    for c in values.values():
-        validate(c)
-    text = json.dumps(values, indent=2) + '\n'
-    if args.write:
-        args.write.write_text(text)
-    else:
-        print(text)

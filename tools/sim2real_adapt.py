@@ -85,7 +85,7 @@ def collect(a) -> None:
     out = a.out.expanduser().resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, str(ROOT / "evaluate.py"), "--checkpoint", str(a.teleop), "--task", a.task,
-           "--data-dir", str(a.data_dir), "--planner", "direct", "--seeds", str(a.seed), "--episodes", str(a.attempts),
+           "--data-dir", str(a.data_dir), "--seeds", str(a.seed), "--episodes", str(a.attempts),
            "--seed-resets", "--action-stats", "checkpoint", "--perturb", a.perturb, "--episode-manifest",
            str(a.manifest), "--goal-offset", str(a.goal_offset), "--eval-budget", str(a.budget),
            "--record", str(out), "--record-keep", str(a.keep), "--record-min-len", str(a.min_len),

@@ -85,20 +85,6 @@ def predict_all_windows(model, embeddings, action_embeddings, history_size):
     return torch.cat(predictions, dim=1)
 
 
-def configure_async_checks(train):
-    """Retain action validation without waiting for two GPU scalar reads per step."""
-    import os
-    original = train.intact_forward
-    os.environ['INTACT_VALIDATE_BATCH'] = '0'
-
-    def forward(self, batch, *args, **kwargs):
-        torch._assert_async(torch.isfinite(batch['action']).all(), 'Target actions must be finite')
-        torch._assert_async(torch.isfinite(batch['previous_action']).all(), 'Previous actions must be finite')
-        return original(self, batch, *args, **kwargs)
-
-    train.intact_forward = forward
-
-
 def configure_capacity_async_checks():
     """Keep the positive-determinant check without copying its scalar to CPU."""
     from collapse_study import regularizers

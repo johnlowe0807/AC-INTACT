@@ -1,4 +1,4 @@
-"""Distributed training of one cell (launched by train.py through torch.distributed.run)."""
+"""Distributed training of one cell (launched by train_action_causal.py)."""
 from __future__ import annotations
 
 import argparse
@@ -88,10 +88,6 @@ def configure(c, paths, out, rank):
             cfg.model.pred_proj.norm_fn = ({'_target_': 'torch.nn.BatchNorm1d', '_partial_': True}
                                            if c['pred_proj_norm'] == 'batch' else None)
             cfg.loss.sigreg.weight = c['sigreg_weight']
-            if c['objective'] == 'lewm':
-                # LeWM objective: latent prediction only (SIGReg/SADL unchanged); no intent/actor loss.
-                cfg.loss.intent.local_weight = 0.0
-                cfg.loss.intent.goal_weight = 0.0
             cfg.optimizer.lr, cfg.optimizer.weight_decay = c['lr'], c['weight_decay']
             cfg.loader.num_workers = c['workers']
             cfg.loader.batch_size = c['micro_batch']
@@ -386,7 +382,7 @@ def run(args):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    p.add_argument('--matrix', type=Path, default=Path(__file__).with_name('matrix.json'))
+    p.add_argument('--matrix', type=Path, required=True)
     p.add_argument('--cell', required=True)
     p.add_argument('--datasets', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
