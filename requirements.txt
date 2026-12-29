@@ -1,4 +1,6 @@
-# Install PyTorch first with scripts/install.sh so the CUDA wheel is explicit.
+# Python 3.10. For an NVIDIA GPU, install PyTorch first so the CUDA build is explicit (training used 2.11 / CUDA 12.8):
+#   pip install "torch==2.11.*" torchvision --index-url https://download.pytorch.org/whl/cu128
+# For CPU-only evaluation, this file alone is enough.
 stable-worldmodel[train,env]==0.1.0
 stable-pretraining==0.1.7
 lightning==2.6.4

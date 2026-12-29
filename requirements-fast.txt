@@ -1,4 +1,7 @@
-# Install after the repository's pinned training dependencies; Python 3.10 / CUDA 12.8.
+# Optional and untested here: INTACT's faster encoder kernels for Hopper (SM90) and Blackwell (SM120) GPUs. Without them,
+# training uses standard PyTorch operators, as every model in this project did.
+# These are INTACT's pins, unchanged. quack-kernels 0.5.3 asks for a different nvidia-cutlass-dsl than the one pinned, so a
+# normal install fails; they would need `pip install --no-deps -r requirements-fast.txt`, after requirements.txt.
 flash-attn-4==4.0.0b35
 quack-kernels==0.5.3
 nvidia-cutlass-dsl==4.6.2

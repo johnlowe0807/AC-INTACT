@@ -25,5 +25,7 @@ python tests/test_perturb.py
 
 ## Credits
 
-Built on the INTACT and SADL code from [zju3dv/SADL](https://github.com/zju3dv/SADL) (MIT), which also publishes the
-datasets and baseline checkpoints. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). Developed with AI assistance.
+This is an independent, modified version of the INTACT and SADL code from
+[zju3dv/SADL](https://github.com/zju3dv/SADL), which also publishes the datasets and baseline checkpoints. It was not made
+or endorsed by the original authors. [LICENSE](LICENSE) keeps their copyright line, as their MIT license requires,
+and adds one for the changes; [NOTICE.md](NOTICE.md) lists what was changed. Developed with AI assistance.
