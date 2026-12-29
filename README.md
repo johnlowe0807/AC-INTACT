@@ -1,6 +1,6 @@
 # Action-Causal INTACT
 
-A JEPA model without forward loss encoding or SIGReg, built off of the [INTACT](https://arxiv.org/abs/2607.26056) architecture by Junhan Sun et al. This is an independent project, not affiliated with or endorsed by the INTACT authors. Our model shows clear benefits and tradeoffs when compared to attached forward loss encoding in INTACT.
+A JEPA model without forward loss encoding or SIGReg, built off of the [INTACT](https://arxiv.org/abs/2607.26056) architecture by Junhan Sun et al. This is an independent hobbiest project, not affiliated with or endorsed by the INTACT authors. Our model shows clear benefits and tradeoffs when compared to attached forward loss encoding in INTACT.
 
 AC-INTACT detaches forward loss from the encoder. Forward loss gradients still shape the predictor and shared core, but the encoder is trained by a new inverse-action head which infers the action taken between two consecutive latents and weighs them by the tension between the predicted latent and real outcome, as well as vanilla INTACT's actor loss. As such, we are able to get rid of SIGReg and the existing SADL loss, removing traces of arbitrary real-world geometry preserved by traditional forward loss. A SADL bridge is preserved between the encoder and inverse head, with demand set by the inverse head's action features rather than z.
 
@@ -152,6 +152,15 @@ Training needs the full file. For evaluation alone, `tools/make_eval_file.py` bu
 the full one. It holds images only for the episodes that the five evaluation seeds use. Keep the dataset's file name.
 
 ## Usage
+
+The final AC-INTACT model for each task is on [Hugging Face](https://huggingface.co/johnlowe0807/AC-INTACT), so you can
+evaluate without training:
+
+```bash
+hf download johnlowe0807/AC-INTACT --include "models/*" --local-dir ac-intact
+```
+
+Then pass, for example, `--checkpoint ac-intact/models/reacher` to `evaluate.py` below.
 
 Example on Reacher. First evaluate INTACT:
 
