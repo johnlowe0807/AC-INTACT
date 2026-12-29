@@ -1,17 +1,17 @@
-"""Sim-to-real adaptation speed: how fast a trained model recovers from a sim-to-real shift when fine-tuned, whole and
-unfrozen, on a few "real-lab" demos collected under that shift.
+"""Adaptation to a perturbation: how fast a trained model recovers from a perturbation when fine-tuned, whole and
+unfrozen, on a few demos collected under it. Everything runs in the simulator; no real robot is involved.
 
-    python tools/sim2real_adapt.py manifest <task data.h5> <eval data.h5 | episodes.json> <out manifest.json>
-    python tools/sim2real_adapt.py collect --teleop <export dir> --task pusht --data-dir <dir> --perturb sim2real_hard \
+    python tools/perturb_adapt.py manifest <task data.h5> <eval data.h5 | episodes.json> <out manifest.json>
+    python tools/perturb_adapt.py collect --teleop <export dir> --task pusht --data-dir <dir> --perturb full_hard \
         --manifest <manifest.json> --out <demos.h5> [--seed 1000] [--attempts 80] [--keep 25]
-    python tools/sim2real_adapt.py finetune --model NAME=<export dir | run dir with last.ckpt> --task pusht \
+    python tools/perturb_adapt.py finetune --model NAME=<export dir | run dir with last.ckpt> --task pusht \
         --demos <demos.h5> --out <dir> [--steps 10 25 50 100 200] [--demos-used 10]
 
 manifest: an episode split whose "test" split (the only one collect draws from) is every episode of the task's file
 except the evaluation's own episodes, so the demos never share an episode with the scored ones. The evaluation's
 episodes come from the eval_subset_episodes attribute that tools/make_eval_file.py writes, or a JSON list.
 
-collect: the real lab. The teleoperator (a third model, neither of the two compared) sees the clean camera and works
+collect: the perturbed simulator. The teleoperator (a third model, neither of the two compared) sees the clean camera and works
 through the shifted controls (eval/perturb.py RecordingPolicy, through evaluate.py --record); the perturbed camera
 frames and the commanded actions of the first `keep` successful episodes become the demo file. Demos are longer than
 evaluation episodes (goal 50 steps ahead, 100 actions at most) because one training window spans 40 actions.
@@ -70,7 +70,7 @@ def make_manifest(data: Path, exclude: Path, out: Path) -> dict:
     held = np.isin(episodes, skip)
     # "train" (the evaluation's episodes) only fits the evaluator's state scalers; collect draws from "test"
     splits = {"train": episodes[held], "val": episodes[:0], "test": episodes[~held]}
-    m = {"version": 1, "dataset_name": data.stem, "seed": 0, "purpose": "sim2real_adapt demos: every episode except "
+    m = {"version": 1, "dataset_name": data.stem, "seed": 0, "purpose": "perturb_adapt demos: every episode except "
          "the evaluation's", "excluded_from": str(exclude), "num_episodes": int(len(lengths)),
          "episode_lengths_sha256": _int64_sha256(lengths),
          "splits": {k: [int(v) for v in vals] for k, vals in splits.items()},

@@ -1,10 +1,13 @@
-"""Sim-to-real perturbations for INTACT's 4-task benchmark (evaluate.py --perturb).
+"""Perturbation tests for INTACT's 4-task benchmark (evaluate.py --perturb).
+
+Everything runs in the simulator: these change the simulated camera, controls or physics. No real robot, camera or lab
+is involved.
 
 Supports single perturbations (``kind:value``), ``+``-composed specs (e.g. ``light:0.25+shift:4+lag:2+gain:0.9``),
-and named realistic profiles (``cam_mild``, ``cam_hard``, ``ctrl_real``, ``sim2real_mild``, ``sim2real_hard``).
+and named profiles (``cam_mild``, ``cam_hard``, ``ctrl_real``, ``full_mild``, ``full_hard``).
 
 Camera / sensor (all tasks; by default only live frames are perturbed — add ``goal:1`` to also shoot the goal photo
-with the perturbed lab camera, as in ``lab_cam`` / ``lab_full``):
+with the perturbed camera, as in ``lab_cam`` / ``lab_full``):
     pixels:<sigma>     i.i.d. Gaussian pixel noise, sigma in 0-255 units, fresh every frame
     blank:<p>          whole frame zeroed to black with probability p
     lag:<k>            policy sees the frame from k environment actions ago (constant camera latency)
@@ -17,7 +20,7 @@ with the perturbed lab camera, as in ``lab_cam`` / ``lab_full``):
 
 Deployment modifiers:
     fixed:<id>         fix per-episode hardware params (shift mount, light, color, bias) to deterministic instance <id> >= 1
-                       across all envs, episodes and seeds (a real mounted lab camera/rig rather than domain randomization)
+                       across all envs, episodes and seeds (one fixed simulated camera rig rather than domain randomization)
     goal:<0|1>         when 1, apply the camera's static spatial/photometric/noise transform to info_dict['goal'] too
 
 Control loop / actuation (all tasks):
@@ -68,9 +71,9 @@ PROFILES = {
     "cam_mild": "light:0.25+blur:1.0+shift:4+pixels:10",
     "cam_hard": "light:0.4+color:0.2+blur:1.5+shift:8+occlude:0.15+freeze:0.15",
     "ctrl_real": "lag:2+delay:2+gain:0.9+act_noise:0.05",
-    "sim2real_mild": "light:0.25+shift:4+pixels:10+lag:2+gain:0.9",
-    "sim2real_hard": "light:0.35+blur:1.0+shift:6+occlude:0.1+freeze:0.1+lag:2+delay:2+gain:0.85+act_noise:0.05",
-    # Consistent real-lab deployment profiles: one fixed crooked/dim/tinted camera rig (shooting both live frames and
+    "full_mild": "light:0.25+shift:4+pixels:10+lag:2+gain:0.9",
+    "full_hard": "light:0.35+blur:1.0+shift:6+occlude:0.1+freeze:0.1+lag:2+delay:2+gain:0.85+act_noise:0.05",
+    # Fixed-rig perturbations: one fixed crooked/dim/tinted camera rig (shooting both live frames and
     # the goal photo), plus realistic per-frame sensor jitter/noise and (in lab_full) control-loop mismatch.
     "lab_cam": "fixed:1+goal:1+light:0.3+color:0.15+blur:1.0+shift:5+pixels:10",
     "lab_full": "fixed:1+goal:1+light:0.3+color:0.15+blur:1.0+shift:5+pixels:10+lag:2+delay:2+gain:0.85+act_noise:0.05",
@@ -428,7 +431,7 @@ class PerturbedPolicy(_PolicyWrapper):
         changed = dict(info_dict)   # the world's own infos (video, success check) keep the clean frames
         changed["pixels"] = out
 
-        # 4. Optional goal-image camera transform (goal:1 — robot's own lab camera shoots the goal photo too)
+        # 4. Optional goal-image camera transform (goal:1 — the perturbed camera shoots the goal photo too)
         if self._perturb_goal and "goal" in info_dict:
             if self._cached_goal is None:
                 g_arr = np.asarray(info_dict["goal"])
@@ -503,12 +506,12 @@ class PerturbedPolicy(_PolicyWrapper):
 
 
 class RecordingPolicy(PerturbedPolicy):
-    """Demo collection under a sim-to-real shift (tools/sim2real_adapt.py collect): a teleoperator in the real lab.
+    """Demo collection under a perturbation (tools/perturb_adapt.py collect): a policy plays the teleoperator.
 
-    The wrapped policy (the teleoperator) sees the clean camera; the perturbed camera view is only recorded, as the lab
+    The wrapped policy (the teleoperator) sees the clean camera; the perturbed camera view is only recorded, as the perturbed
     camera would log it. Physics and actuation perturbations act on the world exactly as in PerturbedPolicy, so the
     teleoperator works through the shifted controls with clean eyes. Per env and environment action, until the env's
-    episode ends, it keeps the perturbed frame, the commanded action (what the operator sent, what a lab logs) and the
+    episode ends, it keeps the perturbed frame, the commanded action (what the operator sent, what gets logged) and the
     executed action (after gain, noise and delay). The camera and actuation random streams are PerturbedPolicy's.
     """
 

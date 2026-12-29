@@ -263,7 +263,7 @@ def run(cfg: DictConfig):
     print("EVAL_ACTION_HISTORY=" + json.dumps(history_protocol, sort_keys=True))
 
     if SPEC.get("record") and not SPEC.get("perturb"):
-        raise ValueError("demo recording (tools/sim2real_adapt.py collect) needs --perturb")
+        raise ValueError("demo recording (tools/perturb_adapt.py collect) needs --perturb")
     if SPEC.get("perturb") and not batched:
         from perturb import PerturbedPolicy, RecordingPolicy
         if SPEC.get("record"):   # the teleoperator sees the clean camera; the perturbed view is recorded

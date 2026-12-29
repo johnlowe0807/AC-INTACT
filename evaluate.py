@@ -79,7 +79,7 @@ def run_seed(a, seed, work):
         spec.update(env_batch=a.env_batch)
     if a.perturb:
         spec.update(perturb=a.perturb)
-    if a.record:   # tools/sim2real_adapt.py collect: demos for sim-to-real adaptation
+    if a.record:   # tools/perturb_adapt.py collect: demos for adapting to a perturbation
         spec.update(record=dict(path=str(a.record.resolve()) if seed == a.seeds[0] and len(a.seeds) == 1 else
                                 str(a.record.resolve().with_name(f'{a.record.stem}_seed{seed}{a.record.suffix}')),
                                 keep=a.record_keep, min_len=a.record_min_len, action=a.record_action))
@@ -145,8 +145,8 @@ def main():
                    help="action normalizer: refit on the eval dataset, or the checkpoint's action_stats.json")
     p.add_argument('--seed-resets', action='store_true',
                    help='seed simulator resets so an episode repeats exactly (default: random)')
-    p.add_argument('--perturb', help='Sim-to-real perturbation: single kind:val, +-composed specs, or named profile '
-                   '(cam_mild, cam_hard, ctrl_real, sim2real_mild, sim2real_hard, lab_cam, lab_full); see eval/perturb.py')
+    p.add_argument('--perturb', help='Perturbation test, in simulation: single kind:val, +-composed specs, or named profile '
+                   '(cam_mild, cam_hard, ctrl_real, full_mild, full_hard, lab_cam, lab_full); see eval/perturb.py')
     p.add_argument('--env-batch', type=int, default=0,
                    help='run the episodes this many at a time (same episodes, starts and seeds) to bound memory; with '
                         '--perturb the random draws depend on it, so compare only runs with the same value; '
@@ -155,10 +155,10 @@ def main():
                    help='write one mp4 per episode (agent | dataset | goal) to <output stem>_seed<seed>/videos')
     p.add_argument('--output', type=Path, help='result JSON (default: <checkpoint>/eval_direct.json)')
     p.add_argument('--episode-manifest', type=Path,
-                   help='draw episodes from this manifest\'s test split only (tools/sim2real_adapt.py manifest)')
+                   help='draw episodes from this manifest\'s test split only (tools/perturb_adapt.py manifest)')
     p.add_argument('--goal-offset', type=int, help='goal this many dataset steps ahead (default: the task config\'s)')
     p.add_argument('--eval-budget', type=int, help='at most this many environment actions (default: the task config\'s)')
-    p.add_argument('--record', type=Path, help='demo collection (tools/sim2real_adapt.py): with --perturb, the policy '
+    p.add_argument('--record', type=Path, help='demo collection (tools/perturb_adapt.py): with --perturb, the policy '
                    'sees clean frames; the perturbed frames and actions of successful episodes go to this HDF5 file')
     p.add_argument('--record-keep', type=int, default=25, help='--record: keep at most this many successful episodes')
     p.add_argument('--record-min-len', type=int, default=40,

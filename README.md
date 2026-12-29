@@ -1,10 +1,10 @@
 # Action-Causal INTACT
 
-A JEPA model without forward loss encoding or SIGReg, built off of the [INTACT](https://arxiv.org/abs/2607.26056) architecture by Junhan Sun et al. This is an independent hobbiest project, not affiliated with or endorsed by the INTACT authors. Our model shows clear benefits and tradeoffs when compared to attached forward loss encoding in INTACT.
+A JEPA model without forward loss encoding or SIGReg, built off of the [INTACT](https://arxiv.org/abs/2607.26056) architecture by Junhan Sun et al. This is an independent hobbyist project, not affiliated with or endorsed by the INTACT authors. All tests are run over simulation environments, with certain sim-to-real conditions being simulated under a perturbation test because I do not have access to a robotics lab. Models are trained on a Google Colab L4, and evaluated on a MacBook Pro M1. Our model shows clear benefits and tradeoffs when compared to attached forward loss encoding in INTACT.
 
 AC-INTACT detaches forward loss from the encoder. Forward loss gradients still shape the predictor and shared core, but the encoder is trained by a new inverse-action head which infers the action taken between two consecutive latents and weighs them by the tension between the predicted latent and real outcome, as well as vanilla INTACT's actor loss. As such, we are able to get rid of SIGReg and the existing SADL loss, removing traces of arbitrary real-world geometry preserved by traditional forward loss. A SADL bridge is preserved between the encoder and inverse head, with demand set by the inverse head's action features rather than z.
 
-On December 24, 2026, [ORIGIN-0](https://arxiv.org/abs/2612.40796), a very similar JEPA model, was published by the ZYT AI Team. It is a more mature model than AC-INTACT, and far more rigorously tested and analyzed, but reaches different conclusions. ORIGIN-0 keeps the forward loss gradient in the encoder, tests removing it as an ablation, and concludes that prediction should stay within the encoder; AC-INTACT results (especially in TwoRoom) show that the model struggles with positioning itself relative to absolute world geometry that it never interacts with. AC-INTACT, comparing directly with base INTACT, gives some indication of specific points of advantage or failure. In general, encoding from actions gives a lot of resilience to changes in world space that are non-geometric, such as shifts in color, light, or pixel noise (mostly on PushT and Reacher); but is weak against geometric changes like shifts in camera positioning. Full results are listed below. Read the ORIGIN-0 paper at the link above.
+On December 24, 2026, [ORIGIN-0](https://arxiv.org/abs/2612.40796), a very similar JEPA model, was published by the ZYT AI Team. It is a more mature model than AC-INTACT, and far more rigorously tested and analyzed, but reaches different conclusions. ORIGIN-0 keeps the forward loss gradient in the encoder, tests removing it as an ablation, and concludes that prediction should stay within the encoder; AC-INTACT results (especially in TwoRoom) show that the model struggles with positioning itself relative to absolute world geometry that it never interacts with. AC-INTACT, comparing directly with base INTACT, gives some indication of specific points of advantage or failure. In general, encoding from actions gives a lot of resilience to changes in world space that are non-geometric, such as shifts in color, light, or pixel noise (mostly on PushT and Reacher), but is weak against geometric changes like shifts in camera positioning. Full results are listed below. Read the ORIGIN-0 paper at the link above.
 
 ## Results
 
@@ -37,8 +37,8 @@ comparisons. The full mixes also perturb the controls.
 | Black frames | `blank:0.2` | 69.0 → 68.6 | 92.4 → 91.2 | 83.6 → 84.0 | 96.4 → 88.8 ▼ |
 | Mild camera mix | `cam_mild` | **44.2 → 65.2** ▲ | 55.0 → 53.0 | **15.2 → 32.2** ▲ | 97.4 → 74.4 ▼ |
 | Hard camera mix | `cam_hard` | **4.0 → 7.6** ▲ | 50.6 → 46.2 ▼ | **7.0 → 11.6** ▲ | 56.4 → 47.8 ▼ |
-| Mild full mix | `sim2real_mild` | **40.0 → 55.0** ▲ | 53.8 → 52.2 | **16.0 → 28.4** ▲ | 95.8 → 73.8 ▼ |
-| Hard full mix | `sim2real_hard` | **4.6 → 9.8** ▲ | 51.4 → 46.2 ▼ | 10.0 → 13.0 | 70.2 → 53.2 ▼ |
+| Mild full mix | `full_mild` | **40.0 → 55.0** ▲ | 53.8 → 52.2 | **16.0 → 28.4** ▲ | 95.8 → 73.8 ▼ |
+| Hard full mix | `full_hard` | **4.6 → 9.8** ▲ | 51.4 → 46.2 ▼ | 10.0 → 13.0 | 70.2 → 53.2 ▼ |
 
 [`eval/perturb.py`](eval/perturb.py) defines every perturbation and mix. Control and physics changes mostly make little
 difference between the models outside TwoRoom.
@@ -85,7 +85,7 @@ difference between the models outside TwoRoom.
 
 ### Why TwoRoom fails
 
-TwoRoom has two rooms that look alike, with a vertical wall containing a small doorway splitting them. Away from the doorway an action has the same effect in both. An encoder
+TwoRoom has two rooms that look alike, with a vertical wall containing a small doorway splitting them. Away from the doorway, an action has the same effect in both. An encoder
 trained only by actions can learn its y-positioning through failure or success in passing through the doorway. But, without any commonly occurring way to 'fail' distinguishing the first room from the second, x-position can be learned as mostly relative to the room it is in. [Linear probes](tools/probe_tworoom.py) on 6,000 frames (5,000 to fit, 1,000 to test, averaged over three random draws) agree:
 
 | Probe target | INTACT | Ours |
@@ -103,7 +103,7 @@ What trains the visual encoder:
 
 | Signal | INTACT | Ours |
 | :--- | :---: | :---: |
-| Forward prediction of the next latent | yes | no, trains the predictor only |
+| Forward prediction of the next latent | yes | no, trains the predictor and shared core only |
 | SIGReg and SADL regularizers | yes | no, computed for logging only |
 | Local and goal action losses (the actor) | yes | yes |
 | Inverse dynamics | no | yes |
@@ -185,7 +185,8 @@ python evaluate.py --checkpoint runs/reacher/exports/reacher --task reacher --da
 python tools/compare.py results/reacher_intact.json results/reacher_ours.json
 ```
 
-Running the same training command again resumes an interrupted run. PushT also needs action statistics:
+Running the same training command again resumes an interrupted run. For TwoRoom, add `--epochs 3` to match the three passes
+our model had; the default is one. PushT also needs action statistics:
 
 ```bash
 python train_action_causal.py hf/datasets/pusht_expert_train.h5 runs/pusht --task pusht \
@@ -211,8 +212,8 @@ Cube's time was limited by disk reads.
 
 ### Few-shot adaptation
 
-[`tools/sim2real_adapt.py`](tools/sim2real_adapt.py) records a few demonstrations under a perturbation and fine-tunes a
-model on them. "Sim-to-real" in this repository means simulated camera and control changes; nothing was run on a real robot.
+[`tools/perturb_adapt.py`](tools/perturb_adapt.py) records a few simulated demonstrations under a perturbation and
+fine-tunes a model on them.
 
 ## Evaluation protocol
 
@@ -228,6 +229,8 @@ own action statistics.
 - **One training seed.** The tests above cover variation between episodes, not between training runs.
 - **Training is not identical to INTACT's.** Our TwoRoom model had three passes over the data against INTACT's one (one
   pass, then extended). Our PushT model used batch 128 instead of 256 and held out 15 of 185 demonstrations.
+- **The released models predate this repository.** They were trained with an earlier version of this code and converted to
+  its format. We have not retrained them with `train_action_causal.py`.
 - **Evaluation episodes come from the training datasets.** Success does not measure generalization to new scenes.
 - **Two looks per episode.** Camera delay and dropped frames test one late image, not continuous visual feedback.
 - **No ablation here.** The results don't show how much each training change contributes.

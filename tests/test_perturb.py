@@ -159,16 +159,16 @@ class Physics(unittest.TestCase):
             wrap("mass:1.5", envs=[self.env()]).get_action(info())
 
 
-class Sim2Real(unittest.TestCase):
+class PerturbationProfiles(unittest.TestCase):
     def test_parse_spec_profiles_composition_and_validation(self):
         for name in perturb.PROFILES:
             terms = perturb.parse_spec(name)
             self.assertGreaterEqual(len(terms), 4)
-        combo = dict(perturb.parse_spec("sim2real_mild+friction:2"))
+        combo = dict(perturb.parse_spec("full_mild+friction:2"))
         self.assertEqual(combo["light"], 0.25)
         self.assertEqual(combo["gain"], 0.9)
         self.assertEqual(combo["friction"], 2.0)
-        for bad in ("sim2real_mild+lag:5", "gain:0", "gain:-1", "mass:0", "light:1.5",
+        for bad in ("full_mild+lag:5", "gain:0", "gain:-1", "mass:0", "light:1.5",
                     "occlude:-0.1", "freeze:1.2", "blur:-0.5", "shift:-1", "deadzone:-0.1"):
             with self.assertRaises(ValueError, msg=bad):
                 perturb.parse_spec(bad)
@@ -221,9 +221,9 @@ class Sim2Real(unittest.TestCase):
         self.assertFalse(np.array_equal(n0, n1))
 
     def test_composed_profile_and_env_offset_batching(self):
-        a = perturb.PerturbedPolicy(Recorder(), [], "sim2real_hard", seed=42, env_offset=0)
-        b = perturb.PerturbedPolicy(Recorder(), [], "sim2real_hard", seed=42, env_offset=0)
-        c = perturb.PerturbedPolicy(Recorder(), [], "sim2real_hard", seed=42, env_offset=25)
+        a = perturb.PerturbedPolicy(Recorder(), [], "full_hard", seed=42, env_offset=0)
+        b = perturb.PerturbedPolicy(Recorder(), [], "full_hard", seed=42, env_offset=0)
+        c = perturb.PerturbedPolicy(Recorder(), [], "full_hard", seed=42, env_offset=25)
         for step in range(4):
             w = info(step)
             oa, ob, oc = a.get_action(w), b.get_action(w), c.get_action(w)
