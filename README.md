@@ -126,8 +126,8 @@ Python 3.10. Training needs an NVIDIA GPU with BF16 support (`--precision fp32` 
 run `export MUJOCO_GL=glfw` before evaluating.
 
 ```bash
-git clone <REPO_URL>
-cd action-causal-jepa
+git clone https://github.com/johnlowe0807/AC-INTACT.git
+cd AC-INTACT
 
 # NVIDIA GPU only: install the CUDA build of PyTorch first
 pip install "torch==2.11.*" torchvision --index-url https://download.pytorch.org/whl/cu128
